@@ -387,6 +387,7 @@ body.fading{-webkit-user-select:none;user-select:none}
 .waitc-top .rem-main span{font-size:13px;color:var(--muted)}
 .waitc-late{font-size:12.5px;font-weight:600;color:var(--warn)}
 .waitc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.dmo{flex:none;align-self:center;padding:6px 9px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font:800 11px/1 var(--font-body);letter-spacing:.08em;text-transform:uppercase}
 </style>
 </head>
 <body><main class="app">
@@ -701,6 +702,38 @@ function renderHome(){
 }
 
 /* ---------- Calendario ---------- */
+/* Tira de días continua: pasa de un mes al siguiente sin detenerse */
+function dayStrip(i0,i1,sel,act,noPast,exId){
+  var t=today(), now=new Date(), has={}, out='', i;
+  db.appts.forEach(function(x){ if(isLive(x)&&x.id!==exId) has[x.date]=1; });
+  for(i=i0;i<=i1;i++){
+    var dt=new Date(now.getFullYear(),now.getMonth()+i,1), y=dt.getFullYear(), m=dt.getMonth(), dim=new Date(y,m+1,0).getDate();
+    out+='<span class="dmo">'+MONTHS[m].slice(0,3)+(y!==now.getFullYear()?' '+String(y).slice(2):'')+'</span>';
+    for(var n=1;n<=dim;n++){
+      var ds=y+'-'+pad(m+1)+'-'+pad(n), wd=new Date(y,m,n).getDay(), past=noPast&&ds<t;
+      out+='<button type="button" class="day'+(ds===sel?' on':'')+(ds===t?' today':'')+'" data-action="'+act+'" data-date="'+ds+'" aria-pressed="'+(ds===sel)+'"'+(past?' disabled style="opacity:.4"':'')+'><span class="dw">'+DAYS3[wd]+'</span><span class="dn">'+n+'</span><span class="dd'+(has[ds]?' has':'')+'"></span></button>';
+    }
+  }
+  return out;
+}
+var dsRaf=0;
+document.addEventListener('scroll',function(e){
+  var box=e.target; if(!box||!box.id||(box.id!=='days'&&box.id!=='rs-days')) return;
+  if(dsRaf) return;
+  dsRaf=requestAnimationFrame(function(){
+    dsRaf=0;
+    var mid=box.scrollLeft+box.clientWidth/2, ds=box.querySelectorAll('.day'), cur=null, k;
+    for(k=0;k<ds.length;k++){ if(ds[k].offsetLeft+ds[k].offsetWidth>=mid){cur=ds[k];break;} }
+    if(!cur) return;
+    var p=cur.dataset.date.split('-'), ym=(+p[0])+'-'+(+p[1]-1);
+    var tabs=document.getElementById(box.id==='days'?'mtabs':'rs-mtabs'); if(!tabs) return;
+    var on=tabs.querySelector('.mtab.on'); if(on&&on.dataset.ym===ym) return;
+    var nx=tabs.querySelector('.mtab[data-ym="'+ym+'"]'); if(!nx) return;
+    if(on){on.classList.remove('on');on.removeAttribute('aria-current');}
+    nx.classList.add('on'); nx.setAttribute('aria-current','true');
+    tabs.scrollLeft=nx.offsetLeft-(tabs.clientWidth-nx.offsetWidth)/2;
+  });
+},true);
 function agendaHTML(){
   var t=today(), sd=parse(selDate), y=sd.getFullYear(), m=sd.getMonth();
   var dim=new Date(y,m+1,0).getDate(), now=new Date(), tabs='', days='', i;
@@ -710,12 +743,7 @@ function agendaHTML(){
     var on=dt.getFullYear()===y&&dt.getMonth()===m;
     tabs+='<button class="mtab'+(on?' on':'')+'" data-action="pick-month" data-ym="'+dt.getFullYear()+'-'+dt.getMonth()+'"'+(on?' aria-current="true"':'')+'>'+cap(MONTHS[dt.getMonth()])+' '+dt.getFullYear()+'</button>';
   }
-  for(var n=1;n<=dim;n++){
-    var ds=y+'-'+pad(m+1)+'-'+pad(n);
-    var wd=new Date(y,m,n).getDay();
-    var has=db.appts.some(function(a){return a.date===ds&&isLive(a);});
-    days+='<button class="day'+(ds===selDate?' on':'')+(ds===t?' today':'')+'" data-action="pick-day" data-date="'+ds+'" aria-pressed="'+(ds===selDate)+'"><span class="dw">'+DAYS3[wd]+'</span><span class="dn">'+n+'</span><span class="dd'+(has?' has':'')+'"></span></button>';
-  }
+  days=dayStrip(Math.min(-1,off),Math.max(6,off),selDate,'pick-day',false);
   var all=dayAppts(selDate), list=all.filter(isLive), hidden=all.length-list.length, groups={};
   list.forEach(function(a){var h=Math.floor(toMin(a.time)/60);(groups[h]=groups[h]||[]).push(a);});
   var body=Object.keys(groups).map(Number).sort(function(a,b){return a-b;}).map(function(h){
@@ -1325,11 +1353,7 @@ function rsHTML(){
     var dt=new Date(now.getFullYear(),now.getMonth()+i,1), on=dt.getFullYear()===y&&dt.getMonth()===m;
     tabs+='<button type="button" class="mtab'+(on?' on':'')+'" data-action="rs-month" data-ym="'+dt.getFullYear()+'-'+dt.getMonth()+'">'+cap(MONTHS[dt.getMonth()])+' '+dt.getFullYear()+'</button>';
   }
-  for(var n=1;n<=dim;n++){
-    var ds=y+'-'+pad(m+1)+'-'+pad(n), wd=new Date(y,m,n).getDay(), past=ds<t;
-    var has=db.appts.some(function(x){return x.date===ds&&x.id!==ed.id&&isLive(x);});
-    days+='<button type="button" class="day'+(ds===ed.rd?' on':'')+(ds===t?' today':'')+'" data-action="rs-day" data-date="'+ds+'" aria-pressed="'+(ds===ed.rd)+'"'+(past?' disabled style="opacity:.4"':'')+'><span class="dw">'+DAYS3[wd]+'</span><span class="dn">'+n+'</span><span class="dd'+(has?' has':'')+'"></span></button>';
-  }
+  days=dayStrip(0,Math.max(6,off),ed.rd,'rs-day',true,ed.id);
   var list=dayAppts(ed.rd).filter(function(x){return x.id!==ed.id&&isLive(x);});
   var rows=list.map(function(x){var c=client(x.cid)||{name:'Clienta'};return '<div class="rs-appt"><b>'+x.time+' – '+toTime(toMin(x.time)+x.dur)+'</b><span>'+esc(c.name)+' · '+esc(x.svc)+'</span></div>';}).join('')||'<p class="hint">No hay otras citas este día.</p>';
   var dur=rsDur(), busy=list, nowM=now.getHours()*60+now.getMinutes(), sl='', any=false;
