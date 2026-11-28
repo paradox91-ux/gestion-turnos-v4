@@ -376,6 +376,17 @@ body.fading{-webkit-user-select:none;user-select:none}
 .rs-appt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rs-appt.me{border-color:var(--brand);background:var(--brand-soft)}
 .rs-appt.ghost{opacity:.6}
+.pill-espera{background:var(--warn-bg);color:var(--warn)}
+.pill-novino{background:var(--bad-bg);color:var(--bad)}
+.appt.st-novino{opacity:.62}
+.appt.st-novino .appt-name{text-decoration:line-through}
+.waitc{background:var(--surface);border-radius:16px;padding:12px;box-shadow:var(--shadow);border-left:4px solid var(--warn)}
+.waitc-top{display:flex;align-items:center;gap:12px}
+.waitc-top .rem-main{flex:1;min-width:0}
+.waitc-top .rem-main b{display:block}
+.waitc-top .rem-main span{font-size:13px;color:var(--muted)}
+.waitc-late{font-size:12.5px;font-weight:600;color:var(--warn)}
+.waitc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 </style>
 </head>
 <body><main class="app">
@@ -409,7 +420,7 @@ var DAYS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 var DAYS3=['DOM','LUN','MAR','MIÉ','JUE','VIE','SÁB'];
 var MONTHS=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 var OPEN=9*60, CLOSE=20*60;
-var STATUS={pendiente:'Programada',confirmada:'Programada',hecha:'Completada',cancelada:'Cancelada'};
+var STATUS={pendiente:'Programada',confirmada:'Programada',hecha:'Completada',cancelada:'Cancelada',novino:'No vino'};
 var VIEWS=['inicio','calendario','clientas','ajustes'];
 
 function svg(p,s){s=s||20;return '<svg viewBox="0 0 24 24" width="'+s+'" height="'+s+'" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';}
@@ -534,6 +545,17 @@ function service(id){return db.services.filter(function(s){return s.id===id;})[0
 function appt(id){return db.appts.filter(function(a){return a.id===id;})[0];}
 function dayAppts(date){return db.appts.filter(function(a){return a.date===date;}).sort(function(x,y){return x.time.localeCompare(y.time);});}
 function isLive(a){return a.status==='pendiente'||a.status==='confirmada';}
+function sweepWait(){
+  var t=today(), ch=false;
+  db.appts.forEach(function(a){ if(a.wait&&isLive(a)&&a.date<t){a.status='novino'; delete a.wait; delete a.arr; ch=true;} });
+  if(ch) save();
+}
+function waitUrl(a,c){
+  var phone=(c.phone||'').replace(/\D/g,'');
+  if(!phone) return '';
+  var msg='Hola '+c.name.split(' ')[0]+', te estamos esperando en '+(ol&&ol.cfg&&ol.cfg.name?ol.cfg.name:'el salón')+' para tu cita de '+a.svc+' de las '+a.time+'. ¿Vienes en camino?';
+  return 'https://wa.me/'+phone+'?text='+encodeURIComponent(msg);
+}
 
 /* ---------- estado de interfaz ---------- */
 var view='inicio';
@@ -569,7 +591,9 @@ function apptCard(a){
   var acts='';
   if(isLive(a)){
     acts+='<button class="btn btn-small" data-action="complete" data-id="'+a.id+'">Listo</button>';
-    acts+=waLink(a,c,'btn-ghost btn-small','Recordar');
+    if(a.wait) acts+='<button class="btn btn-ghost btn-small" data-action="attend" data-id="'+a.id+'">Atender ahora</button>';
+    else acts+=waLink(a,c,'btn-ghost btn-small','Recordar');
+    if(a.wait||a.date<today()) acts+='<button class="btn btn-ghost btn-small" data-action="status" data-id="'+a.id+'" data-status="novino">No vino</button>';
     acts+='<button class="icon-btn row-ico push" data-action="edit-appt" data-id="'+a.id+'" aria-label="Editar cita">'+ICON.edit+'</button>';
     acts+='<button class="icon-btn row-ico del" data-action="status" data-id="'+a.id+'" data-status="cancelada" aria-label="Cancelar cita">'+ICON.x+'</button>';
   } else {
@@ -581,7 +605,7 @@ function apptCard(a){
       '<span class="appt-main">'+
         '<span class="appt-name">'+esc(c.name)+'</span>'+
         '<span class="appt-sub">'+esc(a.svc)+' · '+a.dur+' min</span>'+
-        '<span class="appt-tags"><span class="pill pill-'+a.status+'">'+STATUS[a.status]+'</span><span class="clock">'+ICON.clock+a.time+'</span></span>'+
+        '<span class="appt-tags"><span class="pill pill-'+(isLive(a)&&a.wait?'espera':a.status)+'">'+(isLive(a)&&a.wait?'En espera':STATUS[a.status])+'</span><span class="clock">'+ICON.clock+a.time+'</span></span>'+
       '</span>'+
       '<span class="chev">'+ICON.chev+'</span>'+
     '</button>'+
@@ -601,29 +625,52 @@ function apptCard(a){
 /* ---------- Inicio ---------- */
 function renderHome(){
   var t=today(), now=new Date(), nowM=now.getHours()*60+now.getMinutes();
+  sweepWait();
   var list=dayAppts(t);
   var live=list.filter(isLive), done=list.filter(function(a){return a.status==='hecha';});
   var total=live.length+done.length;
-  var nxt=live.filter(function(a){return toMin(a.time)+a.dur>=nowM;})[0];
+  var waiting=live.filter(function(a){return a.wait;});
+  var cand=live.filter(function(a){return !a.wait&&(a.arr||toMin(a.time)+a.dur>=nowM);});
+  cand.sort(function(x,y){
+    if(!!x.arr!==!!y.arr) return x.arr?-1:1;
+    if(x.arr&&y.arr) return x.arr-y.arr;
+    return x.time.localeCompare(y.time);
+  });
+  var nxt=cand[0];
   var hero;
   if(nxt){
     var c=client(nxt.cid)||{name:'Clienta',phone:''};
     var diff=toMin(nxt.time)-nowM;
-    var when=diff<=0?'En curso':'En '+(diff<60?diff+' min':Math.floor(diff/60)+' h'+(diff%60?' '+(diff%60)+' min':''));
+    var when=nxt.arr?'En atención':diff<=0?'En curso':'En '+(diff<60?diff+' min':Math.floor(diff/60)+' h'+(diff%60?' '+(diff%60)+' min':''));
     hero='<div class="hero">'+
-      '<span class="hero-label">Siguiente cita · '+when+'</span>'+
+      '<span class="hero-label">'+(nxt.arr?'En atención ahora':'Siguiente cita · '+when)+'</span>'+
       '<div class="hero-time">'+nxt.time+'</div>'+
       '<div><div class="hero-name">'+esc(c.name)+'</div><div class="hero-sub">'+esc(nxt.svc)+' · '+nxt.dur+' min</div></div>'+
       '<div class="hero-actions">'+
         '<button class="btn btn-light btn-small" data-action="complete" data-id="'+nxt.id+'">Listo</button>'+
         waLink(nxt,c,'btn-line-light btn-small','WhatsApp')+
+        (nxt.arr?'':'<button class="btn btn-line-light btn-small" data-action="wait" data-id="'+nxt.id+'">No ha llegado</button>')+
       '</div></div>';
   } else {
     hero='<div class="hero">'+
       '<span class="hero-label">Siguiente cita</span>'+
-      '<div class="hero-name">'+(total?'No quedan citas por atender hoy':'Hoy no hay citas')+'</div>'+
+      '<div class="hero-name">'+(waiting.length?'Solo quedan citas en espera':total?'No quedan citas por atender hoy':'Hoy no hay citas')+'</div>'+
       '<div class="hero-sub">Es buen momento para llenar la agenda.</div>'+
       '<div class="hero-actions"><button class="btn btn-light btn-small" data-action="new-appt">Agendar cita</button></div></div>';
+  }
+  var waitHTML='';
+  if(waiting.length){
+    waitHTML='<div class="section-head"><h2>En espera</h2><span class="sub" style="margin:0">'+waiting.length+(waiting.length===1?' cita':' citas')+'</span></div><div class="list">'+
+      waiting.map(function(a){
+        var c=client(a.cid)||{name:'Clienta',phone:''}, late=nowM-toMin(a.time);
+        var wa=waitUrl(a,c);
+        return '<div class="waitc"><div class="waitc-top">'+avatar(c.name,'sm')+'<div class="rem-main"><b>'+esc(c.name)+'</b><span>'+a.time+' · '+esc(a.svc)+' · '+a.dur+' min</span></div>'+
+          '<span class="waitc-late">'+(late>0?(late>=60?Math.floor(late/60)+' h '+(late%60?late%60+' min ':''):late+' min ')+'tarde':'Aún a tiempo')+'</span></div>'+
+          '<div class="waitc-acts"><button class="btn btn-small" data-action="attend" data-id="'+a.id+'">Atender ahora</button>'+
+          (wa?'<a class="btn btn-ghost btn-small" href="'+esc(wa)+'" target="_blank" rel="noopener">'+ICON.chat+'WhatsApp</a>':'')+
+          '<button class="btn btn-ghost btn-small" data-action="edit-appt" data-id="'+a.id+'">Reagendar</button>'+
+          '<button class="btn btn-ghost btn-small" data-action="status" data-id="'+a.id+'" data-status="novino">No vino</button></div></div>';
+      }).join('')+'</div>';
   }
   var tm=addDays(t,1);
   var rem=dayAppts(tm).filter(isLive);
@@ -647,7 +694,7 @@ function renderHome(){
         '<div class="stat"><b>'+done.length+'/'+total+'</b><span>Citas hoy</span></div>'+
         '<div class="stat"><b>'+money(sumPaid(done))+'</b><span>Cobrado</span></div>'+
       '</div>'+
-    '</div>'+
+    '</div>'+waitHTML+
     '<div class="section-head"><h2>Citas de hoy</h2><button class="link" data-action="goto-today">Ver calendario</button></div>'+
     (list.length?'<div class="list">'+list.map(apptCard).join('')+'</div>':'<div class="empty"><b>Agenda libre</b>No hay citas para hoy.</div>')+
     remHTML;
@@ -688,12 +735,13 @@ function histHTML(){
   var inMonth=db.appts.filter(function(a){return a.date.slice(0,7)===ym&&!isLive(a);});
   var done=inMonth.filter(function(a){return a.status==='hecha';});
   var canc=inMonth.filter(function(a){return a.status==='cancelada';});
-  var shown=(histFilter==='hecha'?done:histFilter==='cancelada'?canc:inMonth).slice().sort(desc);
+  var nov=inMonth.filter(function(a){return a.status==='novino';});
+  var shown=(histFilter==='hecha'?done:histFilter==='cancelada'?canc:histFilter==='novino'?nov:inMonth).slice().sort(desc);
   var stale=db.appts.filter(function(a){return isLive(a)&&a.date<t;}).sort(desc);
   var out='<div class="mnav"><button class="icon-btn" data-action="hist-prev" aria-label="Mes anterior">'+ICON.chevL+'</button><h2>'+cap(MONTHS[m])+' '+y+'</h2><button class="icon-btn" data-action="hist-next" aria-label="Mes siguiente">'+ICON.chevR+'</button></div>'+
     '<div class="stats"><div class="stat"><b>'+done.length+'</b><span>Realizadas</span></div><div class="stat"><b>'+money(sumPaid(done))+'</b><span>Cobrado</span></div></div>'+
     '<div class="chips" role="group" aria-label="Filtrar historial">'+
-      [['hecha','Realizadas ('+done.length+')'],['cancelada','Canceladas ('+canc.length+')'],['todas','Todas ('+inMonth.length+')']].map(function(c){return '<button class="chip" data-action="hist-filter" data-f="'+c[0]+'" aria-pressed="'+(histFilter===c[0])+'">'+c[1]+'</button>';}).join('')+
+      [['hecha','Realizadas ('+done.length+')'],['cancelada','Canceladas ('+canc.length+')'],['novino','No vino ('+nov.length+')'],['todas','Todas ('+inMonth.length+')']].map(function(c){return '<button class="chip" data-action="hist-filter" data-f="'+c[0]+'" aria-pressed="'+(histFilter===c[0])+'">'+c[1]+'</button>';}).join('')+
     '</div>';
   if(shown.length){
     var last='';
@@ -703,7 +751,7 @@ function histHTML(){
     });
     out+='</div>';
   } else {
-    out+='<div class="empty" style="margin-top:14px"><b>Sin registros</b>No hay citas '+(histFilter==='hecha'?'realizadas':histFilter==='cancelada'?'canceladas':'')+' en '+MONTHS[m]+' de '+y+'.</div>';
+    out+='<div class="empty" style="margin-top:14px"><b>Sin registros</b>No hay citas '+(histFilter==='hecha'?'realizadas':histFilter==='cancelada'?'canceladas':histFilter==='novino'?'sin asistir':'')+' en '+MONTHS[m]+' de '+y+'.</div>';
   }
   if(stale.length){
     out+='<div class="section-head"><h2>Sin cerrar</h2><span class="sub" style="margin:0">'+stale.length+(stale.length===1?' cita pasada':' citas pasadas')+'</span></div><p class="hint" style="margin:-4px 0 10px">Ya pasó su fecha y siguen pendientes. Complétalas o cancélalas para que cuenten en el historial.</p><div class="list">'+stale.map(apptCard).join('')+'</div>';
@@ -833,7 +881,7 @@ function refreshForm(){
     form.time='';
     box.innerHTML=''; hint.textContent=!svc?'Elige al menos un servicio para ver los horarios libres.':'Elige una fecha.';
   } else {
-    var busy=dayAppts(form.date).filter(function(a){return a.status!=='cancelada';});
+    var busy=dayAppts(form.date).filter(function(a){return a.status!=='cancelada'&&a.status!=='novino';});
     var now=new Date(), nowM=now.getHours()*60+now.getMinutes(), isToday=form.date===today();
     var html='', free=0;
     for(var s=OPEN;s<CLOSE;s+=30){
@@ -1143,7 +1191,7 @@ function nextByRec(from,r){
   return d;
 }
 function freeSlots(date,dur){
-  var busy=dayAppts(date).filter(function(a){return a.status!=='cancelada';});
+  var busy=dayAppts(date).filter(function(a){return a.status!=='cancelada'&&a.status!=='novino';});
   var now=new Date(), nowM=now.getHours()*60+now.getMinutes(), isToday=date===today(), out=[];
   for(var s=OPEN;s<CLOSE;s+=30){
     if(s+dur>CLOSE) continue;
@@ -1155,7 +1203,7 @@ function freeSlots(date,dur){
 }
 var nx=null;
 function slotsHTML(date,dur,sel){
-  var busy=dayAppts(date).filter(function(a){return a.status!=='cancelada';});
+  var busy=dayAppts(date).filter(function(a){return a.status!=='cancelada'&&a.status!=='novino';});
   var now=new Date(), nowM=now.getHours()*60+now.getMinutes(), isToday=date===today(), html='', free=[];
   for(var m=OPEN;m<CLOSE;m+=30){
     var ok=m+dur<=CLOSE&&!(isToday&&m<nowM)&&!busy.some(function(b){var bs=toMin(b.time);return m<bs+b.dur&&m+dur>bs;});
@@ -1777,12 +1825,16 @@ function setReportes(){
   var inR=db.appts.filter(function(a){return a.date>=from&&a.date<=to;});
   var done=inR.filter(function(a){return a.status==='hecha';});
   var canc=inR.filter(function(a){return a.status==='cancelada';});
-  var booked=inR.filter(function(a){return a.status!=='cancelada';});
+  var nov=inR.filter(function(a){return a.status==='novino';});
+  var booked=inR.filter(function(a){return a.status!=='cancelada'&&a.status!=='novino';});
   var income=sumPaid(done), ticket=done.length?income/done.length:0;
   var clientsN={}; done.forEach(function(a){clientsN[a.cid]=1;});
-  var firstDate={}; db.appts.forEach(function(a){if(a.status==='cancelada')return; if(!firstDate[a.cid]||a.date<firstDate[a.cid]) firstDate[a.cid]=a.date;});
+  var firstDate={}; db.appts.forEach(function(a){if(a.status==='cancelada'||a.status==='novino')return; if(!firstDate[a.cid]||a.date<firstDate[a.cid]) firstDate[a.cid]=a.date;});
   var fresh=Object.keys(firstDate).filter(function(k){return firstDate[k]>=from&&firstDate[k]<=to;}).length;
   var cancPct=(done.length+canc.length)?Math.round(canc.length/(done.length+canc.length)*100):0;
+  var novPct=(done.length+nov.length)?Math.round(nov.length/(done.length+nov.length)*100):0;
+  var nvc={}; nov.forEach(function(a){nvc[a.cid]=(nvc[a.cid]||0)+1;});
+  var topNov=Object.keys(nvc).map(function(k){var c=client(k);return [c?c.name:'Clienta',nvc[k]];}).sort(function(x,y){return y[1]-x[1];}).slice(0,5);
   // servicios
   var sc={}, si={};
   booked.forEach(function(a){var names=svcNames(a); names.forEach(function(n){sc[n]=(sc[n]||0)+1;});
@@ -1815,12 +1867,15 @@ function setReportes(){
     '<div class="stat"><b>'+money(Math.round(ticket))+'</b><span>Cobro por cita</span></div>'+
     '<div class="stat"><b>'+Object.keys(clientsN).length+'</b><span>Clientas atendidas</span></div>'+
     '<div class="stat"><b>'+fresh+'</b><span>Clientas nuevas</span></div>'+
-    '<div class="stat"><b>'+cancPct+'%</b><span>Cancelaciones</span></div></div>'+
+    '<div class="stat"><b>'+cancPct+'%</b><span>Cancelaciones</span></div>'+
+    '<div class="stat"><b>'+nov.length+'</b><span>No vinieron</span></div>'+
+    '<div class="stat"><b>'+novPct+'%</b><span>Ausencias</span></div></div>'+
     '<div class="rep-card"><h3>Servicio más solicitado</h3><p class="hint">'+esc(bd[2])+(topSvc.length?' · el favorito es <b>'+esc(topSvc[0][0])+'</b>':'')+'</p>'+hbars(topSvc,function(v){return v+(v===1?' cita':' citas');})+'</div>'+
     '<div class="rep-card"><h3>Días con más citas</h3><p class="hint">Tu día más fuerte: <b>'+esc(bestDay)+'</b></p>'+colChart(wv,wl)+'</div>'+
     '<div class="rep-card"><h3>Horas más pedidas</h3><p class="hint">Cuándo se llena tu agenda.</p>'+hbars(topH,function(v){return v+(v===1?' cita':' citas');})+'</div>'+
     '<div class="rep-card"><h3>Ingresos por mes</h3><p class="hint">Últimos 6 meses (citas cobradas).</p>'+colChart(mv,ml,shortMoney)+'</div>'+
     (topInc.length?'<div class="rep-card"><h3>Servicios que más dinero dejan</h3><p class="hint">Cobros de citas con un solo servicio.</p>'+hbars(topInc,money)+'</div>':'')+
+    (topNov.length?'<div class="rep-card"><h3>Quiénes más faltan</h3><p class="hint">Citas a las que no llegaron en este período.</p>'+hbars(topNov,function(v){return v+(v===1?' vez':' veces');})+'</div>':'')+
     '<div class="rep-card"><h3>Mejores clientas</h3><p class="hint">Las que más han gastado en este período.</p>'+hbars(topC,money)+'</div>');
 }
 
@@ -1831,7 +1886,7 @@ var RC_RULES=[
   ['d30','Sin venir 30 días','Hace un mes que no te visita. Un recordatorio amable suele bastar.','Hola {nombre} 💅 ¡te extrañamos en {salon}! Hace tiempo que no te vemos. Reserva tu próxima cita esta semana y te regalamos un detalle. ¿Te anoto?'],
   ['d60','Sin venir 60 días','Llevan dos meses sin pasar: ofrece algo para que vuelvan.','Hola {nombre} 💖 ¡hace mucho que no vienes por {salon}! Esta semana tenemos una promoción especial para ti en tu servicio favorito. ¿Te reservo un turno?'],
   ['freq','Frecuentes','Tus clientas fieles (4 o más visitas en 90 días). Agradéceles.','Hola {nombre} ✨ gracias por confiar siempre en {salon}. Por ser clienta frecuente tienes un beneficio en tu próxima cita. ¡Escríbeme y la agendamos!'],
-  ['canc','Cancelan seguido','Suelen cancelar citas: confirma con tiempo o pide un aviso previo.','Hola {nombre} 😊 en {salon} queremos tenerte lista y bonita. Si no puedes venir, avísame con tiempo y te busco otro horario. ¿Reservamos tu próxima cita?'],
+  ['canc','Cancelan o no vienen','Suelen cancelar o faltar a sus citas: confirma con tiempo o pide un aviso previo.','Hola {nombre} 😊 en {salon} queremos tenerte lista y bonita. Si no puedes venir, avísame con tiempo y te busco otro horario. ¿Reservamos tu próxima cita?'],
   ['top','Las que más gastan','Tu top de clientas por dinero gastado. Cuídalas con un trato especial.','Hola {nombre} 👑 eres una de nuestras clientas favoritas en {salon}. Quiero invitarte a probar algo nuevo con un precio especial. ¿Cuándo te viene bien?']
 ];
 function rcStats(){
@@ -1842,7 +1897,7 @@ function rcStats(){
     if(!mine.length) return; // nunca ha reservado
     var last=done.reduce(function(m,a){return a.date>m?a.date:m;},'');
     var upcoming=mine.some(function(a){return isLive(a)&&a.date>=t;});
-    var canc=mine.filter(function(a){return a.status==='cancelada';}).length;
+    var canc=mine.filter(function(a){return a.status==='cancelada'||a.status==='novino';}).length;
     out.push({c:c,done:done.length,last:last,since:last?Math.floor((parse(t)-parse(last))/864e5):null,upcoming:upcoming,
       recent:done.filter(function(a){return a.date>=m90;}).length,canc:canc,total:mine.length,spent:sumPaid(done)});
   });
@@ -2023,10 +2078,16 @@ document.addEventListener('click',function(e){
       el.setAttribute('aria-expanded',String(!!open[id]));
       var body=el.nextElementSibling; if(body) body.hidden=!open[id];
       break;
+    case 'wait':
+      var aw=appt(id); if(!aw) break;
+      aw.wait=Date.now(); delete aw.arr; save(); renderAll(); toast('Cita en espera'); break;
+    case 'attend':
+      var at=appt(id); if(!at) break;
+      delete at.wait; at.arr=Date.now(); save(); renderAll(); window.scrollTo(0,0); toast('Pasa a atención'); break;
     case 'status':
       var ap=appt(id); if(!ap) break;
-      ap.status=el.dataset.status; if(ap.status!=='hecha') delete ap.paid; save(); renderAll();
-      toast(ap.status==='hecha'?'Cita completada':ap.status==='cancelada'?'Cita cancelada':ap.status==='confirmada'?'Cita confirmada':'Cita reabierta');
+      ap.status=el.dataset.status; delete ap.wait; delete ap.arr; if(ap.status!=='hecha') delete ap.paid; save(); renderAll();
+      toast(ap.status==='hecha'?'Cita completada':ap.status==='novino'?'Marcada como No vino':ap.status==='cancelada'?'Cita cancelada':ap.status==='confirmada'?'Cita confirmada':'Cita reabierta');
       break;
     case 'remind':
       setTimeout(function(){var r=appt(id); if(r){r.reminded=true; save(); renderAll();}},300);
