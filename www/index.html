@@ -388,6 +388,30 @@ body.fading{-webkit-user-select:none;user-select:none}
 .waitc-late{font-size:12.5px;font-weight:600;color:var(--warn)}
 .waitc-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .dmo{flex:none;align-self:center;padding:6px 9px;border-radius:10px;background:var(--brand-soft);color:var(--brand);font:800 11px/1 var(--font-body);letter-spacing:.08em;text-transform:uppercase}
+.set-lock{font:700 11px/1 var(--font-body);letter-spacing:.04em;padding:5px 8px;border-radius:99px;background:var(--warn-bg);color:var(--warn);white-space:nowrap}
+.lockc{text-align:center;display:grid;gap:10px;justify-items:center}
+.lockc .lstar{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:var(--warn-bg);color:var(--warn);font-size:26px}
+.lockc h2{font:800 18px/1.2 var(--font-display)}
+.lockc ul,.plan ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;width:100%}
+.lockc li,.plan li{position:relative;padding-left:22px;font-size:14px}
+.lockc li:before,.plan li:before{content:"✓";position:absolute;left:0;color:var(--ok);font-weight:800}
+.per{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:14px;background:var(--brand-soft);margin-bottom:14px}
+.per button{border:0;background:none;padding:10px 6px;border-radius:11px;font:700 14px var(--font-body);color:var(--brand)}
+.per button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--shadow)}
+.per small{display:block;font:600 11px var(--font-body);color:var(--ok)}
+.plan{background:var(--surface);border-radius:18px;padding:16px;box-shadow:var(--shadow);display:grid;gap:12px;margin-bottom:14px;border:2px solid transparent}
+.plan.rec{border-color:var(--brand)}
+.plan-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.plan-top h3{font:800 19px/1.1 var(--font-display)}
+.tag{font:700 11px/1 var(--font-body);letter-spacing:.05em;text-transform:uppercase;padding:5px 9px;border-radius:99px;background:var(--brand);color:var(--on-brand,#fff)}
+.tag.cur{background:var(--ok-bg);color:var(--ok)}
+.price{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.price b{font:800 28px/1 var(--font-display);font-variant-numeric:tabular-nums}
+.price span{color:var(--muted);font-size:14px}
+.price-sub{font-size:13px;color:var(--ok);font-weight:600;margin-top:-6px}
+.plan details{border-top:1px solid var(--line);padding-top:10px}
+.plan summary{font-weight:700;font-size:14px;color:var(--brand);cursor:pointer}
+.trial-note{background:var(--ok-bg);color:var(--ok);border-radius:14px;padding:12px 14px;font-size:13.5px;margin-bottom:14px}
 </style>
 </head>
 <body><main class="app">
@@ -787,7 +811,7 @@ function histHTML(){
   return out;
 }
 function bellHTML(){
-  return olOn()?'<button class="icon-btn cal-bell" data-action="req-open" aria-label="Solicitudes de reserva'+(ol.reqs.length?' ('+ol.reqs.length+' nuevas)':'')+'">'+ICON.bell+(ol.reqs.length?'<span class="nav-badge">'+ol.reqs.length+'</span>':'')+'</button>':'';
+  return olOn()&&hasFull()?'<button class="icon-btn cal-bell" data-action="req-open" aria-label="Solicitudes de reserva'+(ol.reqs.length?' ('+ol.reqs.length+' nuevas)':'')+'">'+ICON.bell+(ol.reqs.length?'<span class="nav-badge">'+ol.reqs.length+'</span>':'')+'</button>':'';
 }
 function renderBell(){
   var old=$('#cal .cal-bell'), h=bellHTML();
@@ -1512,11 +1536,11 @@ function catalogDoc(){
 }
 function busyItems(ds){return db.appts.filter(function(a){return a.date===ds&&isLive(a);}).sort(function(x,y){return toMin(x.time)-toMin(y.time);}).map(function(a){return a.time+'|'+a.dur;});}
 function schedulePublish(){
-  if(!olOn()||!ol.cfg.published) return;
+  if(!olOn()||!ol.cfg.published||!hasFull()) return;
   clearTimeout(pubTimer); pubTimer=setTimeout(function(){publishAll(false).catch(function(){});},4000);
 }
 function publishAll(force){
-  if(pubBusy||!olOn()) return Promise.resolve();
+  if(pubBusy||!olOn()||!hasFull()) return Promise.resolve();
   pubBusy=true;
   return olToken().then(function(tk){
     var sid=ol.uid; if(!sid) throw new Error('sin identificador de cuenta');
@@ -1536,7 +1560,7 @@ function publishAll(force){
 /* solicitudes entrantes */
 function olPoll(){
   clearTimeout(pollTimer);
-  if(!olOn()) return;
+  if(!olOn()||!hasFull()) return;
   olToken().then(function(){
     return fsCall('/salones/'+ol.uid+':runQuery','POST',{structuredQuery:{from:[{collectionId:'requests'}],where:{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:{stringValue:'nueva'}}},limit:50}});
   }).then(function(rows){
@@ -1674,14 +1698,14 @@ function renderSet(force){
   else if(setSub==='servicios') h=setServices();
   else if(setSub==='respaldo') h=setBackup();
   else if(setSub==='licencia') h=setLic();
-  else if(setSub==='reportes') h=setReportes();
-  else if(setSub==='recuperacion') h=setRecup();
-  else if(setSub==='reservas') h=setReservas();
+  else if(setSub==='reportes') h=hasFull()?setReportes():lockedPage('Reportes','Mira cuánto ganas, tus servicios más pedidos y quiénes faltan.',['Ingresos y cobro por cita','Servicios, días y horas más fuertes','Mejores clientas y ausencias']);
+  else if(setSub==='recuperacion') h=hasFull()?setRecup():lockedPage('Recuperación de clientas','Encuentra a las clientas que dejaron de venir y escríbeles con un toque.',['Listas por tiempo sin venir, frecuentes y que más gastan','Mensaje de WhatsApp listo para enviar','Control de quiénes ya contactaste']);
+  else if(setSub==='reservas') h=hasFull()?setReservas():lockedPage('Reservas en línea','Tus clientas reservan solas desde un enlace y tú apruebas las citas.',['Enlace propio para tu salón','Solicitudes con aviso en el calendario','Horas ocupadas siempre al día']);
   else h=setMain();
   el.innerHTML=h;
 }
 function setMain(){
-  var name=ol.cfg.name||'Mi salón', due=backupDue(), rc=rcLapsedCount();
+  var name=ol.cfg.name||'Mi salón', due=backupDue(), rc=rcLapsedCount(), full=hasFull(), lk=full?'':'<span class="set-lock">★ Premium</span>';
   var theme='<button class="set-row" data-action="toggle-theme" role="switch" aria-checked="'+themeDark()+'"><span class="set-ico">'+ICON.moon+'</span><span class="set-label">Modo oscuro</span><span class="switch" aria-hidden="true"><i></i></span></button>';
   var help='<a class="set-row" target="_blank" rel="noopener" href="'+esc(devLink())+'"><span class="set-ico">'+ICON.headset+'</span><span class="set-label">Contactar al desarrollador</span><span class="set-chev">'+ICON.chevR+'</span></a>';
   var acct=olOn()?'<button class="set-row" data-action="set-logout"><span class="set-ico">'+ICON.logout+'</span><span class="set-label">Cerrar sesión</span><span class="set-chev">'+ICON.chevR+'</span></button>':setRow('reservas',ICON.logout,'Iniciar sesión');
@@ -1691,15 +1715,15 @@ function setMain(){
     setRow('servicios',ICON.polish,'Servicios')+
     '</div>'+
     '<div class="set-grp">Gestión y crecimiento</div><div class="set-card">'+
-    setRow('reportes',ICON.chart,'Reportes')+
-    setRow('recuperacion',ICON.heart,'Recuperación de clientas',rc?'<span class="set-count">'+rc+'</span>':'')+
+    setRow('reportes',ICON.chart,'Reportes',lk)+
+    setRow('recuperacion',ICON.heart,'Recuperación de clientas',full?(rc?'<span class="set-count">'+rc+'</span>':''):lk)+
     '</div>'+
     '<div class="set-grp">Clientas en línea</div><div class="set-card">'+
-    setRow('reservas',ICON.cal,'Reservas en línea')+
+    setRow('reservas',ICON.cal,'Reservas en línea',lk)+
     '</div>'+
     '<div class="set-grp">Datos y licencia</div><div class="set-card">'+
     setRow('respaldo',ICON.exp,'Respaldo',due?'<span class="set-dot" aria-label="Respaldo pendiente"></span>':'')+
-    setRow('licencia',ICON.key,'Licencia')+
+    setRow('licencia',ICON.key,'Licencia','<span class="set-lock" style="background:var(--ok-bg);color:var(--ok)">'+esc(licBadge())+'</span>')+
     '</div>'+
     '<div class="set-grp">Apariencia</div><div class="set-card">'+theme+'</div>'+
     '<div class="set-grp">Ayuda y cuenta</div><div class="set-card">'+help+acct+'</div>'+
@@ -1773,21 +1797,38 @@ function setBackup(){
     '<p class="hint" id="bk-next">'+esc(next)+'</p></div>');
 }
 function renderData(){renderSet(setSub==='licencia');}
+function planCard(k,s){
+  var P=PLANS[k], annual=licPer==='a', price=annual?P.a:P.m;
+  var cur=s.kind==='paid'&&s.plan===k&&!s.inTrial;
+  var wa=devLink('Hola, quiero la licencia '+P.name+' '+(annual?'anual':'mensual')+' de Turnos ('+cup(price)+'). Mi ID de dispositivo es: '+lic.devShow);
+  return '<div class="plan'+(k==='full'?' rec':'')+'">'+
+    '<div class="plan-top"><h3>'+P.name+'</h3>'+(cur?'<span class="tag cur">Tu plan</span>':k==='full'?'<span class="tag">Recomendado</span>':'')+'</div>'+
+    '<div class="price"><b>'+cup(price)+'</b><span>'+(annual?'por año':'por mes')+'</span></div>'+
+    (annual?'<div class="price-sub">Equivale a '+cup(Math.round(P.a/12))+' al mes · ahorras '+cup(P.m*12-P.a)+'</div>':'<div class="hint" style="margin-top:-6px">O '+cup(P.a)+' al año</div>')+
+    '<ul>'+P.inc.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>'+
+    '<a class="btn btn-block" href="'+esc(wa)+'" target="_blank" rel="noopener">'+ICON.chat+'Solicitar licencia '+P.name+'</a>'+
+    '<details><summary>Ya tengo mi código</summary>'+
+    '<label class="field" style="margin-top:10px"><span>Código de activación</span><textarea id="lic-code-'+k+'" rows="3" placeholder="Pega aquí el código"></textarea></label>'+
+    '<button class="btn btn-ghost btn-block" data-action="lic-activate" data-plan="'+k+'">Activar</button><p class="hint" id="lic-msg-'+k+'" role="alert"></p></details>'+
+  '</div>';
+}
 function setLic(){
   if(!lic.ready) return setPage('Licencia','<div class="set-card pad"><p class="hint">Un momento, comprobando la licencia…</p></div>');
-  var s=licState(), wa=devLink('Hola, quiero activar mi licencia de Turnos. Mi ID de dispositivo es: '+lic.devShow);
-  var title=s.kind==='paid'?'Licencia activa':s.kind==='trial'?'Prueba gratuita':s.kind==='expired'?'Licencia vencida':'Licencia';
+  var s=licState();
+  var title=s.kind==='paid'?'Plan '+PLANS[s.plan].name+' activo':s.kind==='trial'?'Prueba gratuita':s.kind==='expired'?'Licencia vencida':'Licencia';
   var rows='<div><span>Estado</span><b>'+esc(title)+'</b></div>'+
     (s.kind!=='ok'?'<div><span>'+(s.kind==='expired'?'Venció el':'Vence el')+'</span><b>'+esc(fmtDate(lic.exp))+'</b></div>':'')+
     (s.kind==='paid'||s.kind==='trial'?'<div><span>Días restantes</span><b>'+s.left+'</b></div>':'')+
     '<div><span>ID de este teléfono</span><b class="mono">'+esc(lic.devShow)+'</b></div>';
+  var per='<div class="per" role="group" aria-label="Período">'+
+    '<button data-action="lic-per" data-per="m" aria-pressed="'+(licPer==='m')+'">Mensual</button>'+
+    '<button data-action="lic-per" data-per="a" aria-pressed="'+(licPer==='a')+'">Anual<small>Paga 8 meses, usa 12</small></button></div>';
   return setPage('Licencia',
     '<div class="set-card pad"><div class="set-info">'+rows+'</div>'+
-    '<div class="actions"><button class="btn btn-ghost btn-small" data-action="lic-copy-id">Copiar ID</button><a class="btn btn-ghost btn-small" href="'+esc(wa)+'" target="_blank" rel="noopener">'+ICON.chat+'Pedir código</a></div></div>'+
-    '<div class="set-card pad" style="margin-top:14px"><div class="set-sec">'+(s.kind==='paid'?'Renovar licencia':'Activar licencia')+'</div>'+
-    '<p class="hint" style="margin-top:-6px">Envía tu ID al desarrollador y te dará un código. El código solo funciona en este teléfono.</p>'+
-    '<label class="field"><span>Código de activación</span><textarea id="lic-code" rows="3" placeholder="Pega aquí el código"></textarea></label>'+
-    '<button class="btn btn-block" data-action="lic-activate">Activar</button><p class="hint" id="lic-msg" role="alert"></p></div>');
+    '<div class="actions"><button class="btn btn-ghost btn-small" data-action="lic-copy-id">Copiar ID</button></div></div>'+
+    '<div class="trial-note" style="margin-top:14px"><b>Prueba de 30 días con todo incluido.</b> Mientras dura la prueba tienes acceso a todas las funciones. Después eliges el plan que prefieras.</div>'+
+    per+planCard('basic',s)+planCard('full',s)+
+    '<p class="hint" style="text-align:center">El código solo funciona en este teléfono. Guarda el mensaje donde te lo envíen: si desinstalas la app, con ese mismo código la reactivas.</p>');
 }
 function setReservas(){
   if(!olOn()){
@@ -1974,7 +2015,14 @@ function setRecup(){
 var LIC_PUB={"kty":"EC","crv":"P-256","x":"YEZFFvkHgZAIPk_jJoShWutNxie3TYqMBwYJPQ6RHGY","y":"DqIw2BqwLlE5BjXcMTBo4JTr0fj2Nzsdlhm3uvqzq0Y","ext":true};
 var TRIAL_DAYS=30, FADE_DAYS=14, WARN_DAYS=7, DAY=864e5, TEST_MODE=false, simDays=0;
 var TRKEY='gissy-trial-v1', LCKEY='gissy-lic-v1', SEENKEY='gissy-seen-v1', DEVKEY='gissy-dev-v1';
-var lic={ready:false,supported:true,devHex:'',devShow:'',exp:0,paid:false,key:null};
+var lic={ready:false,supported:true,devHex:'',devShow:'',exp:0,paid:false,key:null,segs:[],raw:''};
+var TSKEY='gissy-trial-sync-v1', trialBusy=false, licPer='a';
+/* Precios (CUP). Cámbialos aquí si algún día ajustas las tarifas. */
+var PLANS={
+  basic:{name:'Básico',m:1000,a:8000,inc:['Agenda y calendario','Clientas e historial','Recordatorios por WhatsApp','Citas en espera y «No vino»','Respaldo y restauración','Modo oscuro']},
+  full:{name:'Premium',m:1500,a:12000,inc:['Todo lo del plan Básico','Reportes del negocio','Recuperación de clientas','Reservas en línea (tu enlace para que reserven solas)']}
+};
+function cup(n){return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' CUP';}
 var trialStart=0, seen=0;
 try{
   trialStart=+localStorage.getItem(TRKEY)||0;
@@ -2009,31 +2057,56 @@ function checkCode(code){
     if(!ok) return {ok:false,why:'firma'};
     if(hexOf(body.slice(0,8))!==lic.devHex) return {ok:false,why:'otro'};
     var days=(body[8]<<8)|body[9];
-    return {ok:true,issued:Date.UTC(2020,0,1)+days*DAY,months:body[10]};
+    return {ok:true,issued:Date.UTC(2020,0,1)+days*DAY,months:body[10]&0x7F,plan:(body[10]&0x80)?'basic':'full'};
   }).catch(function(){return {ok:false,why:'firma'};});
 }
 function recompute(){
   return Promise.all(readCodes().map(checkCode)).then(function(rs){
     var ok=rs.filter(function(r){return r.ok&&r.months>0;}).sort(function(a,b){return a.issued-b.issued;});
     var exp=trialStart+TRIAL_DAYS*DAY; lic.paid=false;
-    ok.forEach(function(r){var d=new Date(Math.max(exp,r.issued)); d.setMonth(d.getMonth()+r.months); exp=d.getTime(); lic.paid=true;});
+    lic.segs=[{s:trialStart,e:exp,plan:'full',trial:true}];
+    var trialEnd=exp;
+    ok.forEach(function(r){
+      var prev=lic.segs[lic.segs.length-1], st;
+      /* cambio de plan (por ejemplo de Básico a Premium): empieza en la fecha de emisión, no al final del anterior */
+      if(!prev.trial&&prev.plan!==r.plan&&r.issued<exp){ st=Math.max(r.issued,trialEnd); if(prev.e>st) prev.e=st; }
+      else st=Math.max(exp,r.issued);
+      var d=new Date(st); d.setMonth(d.getMonth()+r.months); exp=d.getTime(); lic.paid=true; lic.segs.push({s:st,e:exp,plan:r.plan});
+    });
     lic.exp=exp; lic.ready=true;
   });
 }
+function licPlan(){
+  var n=nowMs(), sg=lic.segs||[], i, last=null;
+  for(i=0;i<sg.length;i++){ if(sg[i].s<=n&&n<=sg[i].e) last=sg[i]; }
+  if(last) return last.plan;
+  return sg.length?sg[sg.length-1].plan:'full';
+}
 function licState(){
-  if(!lic.ready||!lic.supported) return {kind:'ok',fade:1,left:9999};
+  if(!lic.ready||!lic.supported) return {kind:'ok',fade:1,left:9999,plan:'full'};
   var n=nowMs();
-  if(n<=lic.exp) return {kind:lic.paid?'paid':'trial',fade:1,left:Math.ceil((lic.exp-n)/DAY)};
-  return {kind:'expired',fade:Math.max(0,1-((n-lic.exp)/DAY)/FADE_DAYS),left:0};
+  if(n<=lic.exp){
+    var pl=licPlan(), tr=!lic.paid||(lic.segs.length&&lic.segs[0].s<=n&&n<=lic.segs[0].e);
+    return {kind:lic.paid?'paid':'trial',fade:1,left:Math.ceil((lic.exp-n)/DAY),plan:pl,inTrial:!!(lic.segs.length&&lic.segs[0].s<=n&&n<=lic.segs[0].e)};
+  }
+  return {kind:'expired',fade:Math.max(0,1-((n-lic.exp)/DAY)/FADE_DAYS),left:0,plan:licPlan()};
+}
+function hasFull(){return licState().plan==='full';}
+function lockedPage(title,lead,items){
+  return setPage(title,'<div class="set-card pad lockc"><div class="lstar">★</div><h2>Función del plan Premium</h2><p class="hint" style="margin:0">'+lead+'</p>'+
+    '<ul>'+items.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>'+
+    '<button class="btn btn-block" data-action="lic-open">Ver planes</button>'+
+    '<p class="hint" style="margin:0">Durante los 30 días de prueba tienes todas las funciones desbloqueadas.</p></div>');
 }
 function fmtDate(ms){var d=new Date(ms);return d.getDate()+' '+MONTHS[d.getMonth()].slice(0,3)+' '+d.getFullYear();}
 function licLine(){
   var s=licState();
   if(s.kind==='ok') return 'Licencia: comprobando…';
   if(s.kind==='trial') return 'Prueba gratuita: quedan '+s.left+(s.left===1?' día':' días');
-  if(s.kind==='paid') return 'Licencia activa hasta '+fmtDate(lic.exp);
+  if(s.kind==='paid') return 'Plan '+PLANS[s.plan].name+' activo hasta '+fmtDate(lic.exp);
   return 'Licencia vencida';
 }
+function licBadge(){var s=licState(); return s.kind==='trial'?'Prueba':s.kind==='paid'?PLANS[s.plan].name:s.kind==='expired'?'Vencida':'';}
 function licBanner(){
   var s=licState();
   if(s.kind==='expired') return '<div class="notice bad"><span>Licencia vencida. Actívala para seguir usando la app.</span><button data-action="lic-open">Activar</button></div>';
@@ -2057,23 +2130,60 @@ function openLicense(){
   if(!lic.ready){toast('Un momento, comprobando la licencia…');return;}
   setSub='licencia'; show('ajustes'); renderSet(true);
 }
-function activateLicense(){
-  var code=($('#lic-code').value||'').replace(/\s+/g,''), msg=$('#lic-msg');
+function activateLicense(pl){
+  var box=$('#lic-code-'+pl), code=((box&&box.value)||'').replace(/\s+/g,''), msg=$('#lic-msg-'+pl);
   if(!code){msg.textContent='Pega el código que recibiste.';return;}
   checkCode(code).then(function(r){
     if(!r.ok){msg.textContent=r.why==='otro'?'Este código es de otro teléfono y no se puede usar aquí.':r.why==='formato'?'El código está incompleto o no es válido. Cópialo completo.':'El código no es válido.';return;}
     var codes=readCodes();
     if(codes.indexOf(code)>-1){msg.textContent='Este código ya estaba activado.';return;}
     codes.push(code); try{localStorage.setItem(LCKEY,JSON.stringify(codes));}catch(e){}
-    return recompute().then(function(){closeSheet();licRefresh();toast('Licencia activa hasta '+fmtDate(lic.exp));});
+    return recompute().then(function(){closeSheet();licRefresh();toast('Plan '+PLANS[licPlan()].name+' activo hasta '+fmtDate(lic.exp));});
   });
 }
+function tsFetch(url,opts){
+  return new Promise(function(res,rej){
+    var done=false, tm=setTimeout(function(){if(!done){done=true;rej(new Error('timeout'));}},9000);
+    jfetch(url,opts).then(function(j){if(!done){done=true;clearTimeout(tm);res(j);}},function(e){if(!done){done=true;clearTimeout(tm);rej(e);}});
+  });
+}
+/* La fecha de inicio de la prueba se guarda también en la nube con el ID del teléfono.
+   Si desinstalan y reinstalan, al tener internet se recupera la fecha original. */
+function trialSync(){
+  if(trialBusy||!lic.raw) return;
+  try{if(localStorage.getItem(TSKEY)==='1') return;}catch(e){}
+  trialBusy=true;
+  sha256('trial|'+lic.raw).then(function(h){
+    var id=hexOf(h.slice(0,16)), docUrl=FS+'/trials/'+id+'?key='+FB.apiKey;
+    function adopt(j){
+      var f=(j&&j.fields)||{}, orig=Infinity;
+      if(f.start&&f.start.timestampValue){var t0=Date.parse(f.start.timestampValue); if(t0) orig=Math.min(orig,t0);}
+      if(f.first&&f.first.integerValue){var t1=+f.first.integerValue; if(t1>0) orig=Math.min(orig,t1);}
+      return orig;
+    }
+    return tsFetch(docUrl,{method:'GET'}).then(function(j){return adopt(j);},function(e){
+      if(e&&e.status===404){
+        return tsFetch('https://firestore.googleapis.com/v1/projects/'+FB.pid+'/databases/(default)/documents:commit?key='+FB.apiKey,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({writes:[{update:{name:'projects/'+FB.pid+'/databases/(default)/documents/trials/'+id,fields:{first:{integerValue:String(trialStart)}}},updateTransforms:[{fieldPath:'start',setToServerValue:'REQUEST_TIME'}],currentDocument:{exists:false}}]})
+        }).then(function(){return trialStart;});
+      }
+      throw e;
+    });
+  }).then(function(orig){
+    try{localStorage.setItem(TSKEY,'1');}catch(e){}
+    if(isFinite(orig)&&orig<trialStart){
+      trialStart=orig; try{localStorage.setItem(TRKEY,String(trialStart));}catch(e){}
+      return recompute().then(licRefresh);
+    }
+  }).catch(function(){}).then(function(){trialBusy=false;});
+}
+window.addEventListener('online',function(){trialSync();});
 function initLicense(){
   if(!(window.crypto&&crypto.subtle)){lic.supported=false;lic.ready=true;lic.devShow='no disponible';return;}
-  rawDeviceId().then(function(raw){return sha256('gissy|'+raw);}).then(function(h){
+  rawDeviceId().then(function(raw){lic.raw=raw;return sha256('gissy|'+raw);}).then(function(h){
     lic.devHex=hexOf(h.slice(0,8)); lic.devShow=lic.devHex.match(/.{4}/g).join('-');
     return crypto.subtle.importKey('jwk',LIC_PUB,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
-  }).then(function(k){lic.key=k;return recompute();}).then(licRefresh).catch(function(){lic.supported=false;lic.ready=true;licRefresh();});
+  }).then(function(k){lic.key=k;return recompute();}).then(licRefresh).then(trialSync).catch(function(){lic.supported=false;lic.ready=true;licRefresh();});
 }
 var lpT=0;
 function lpStart(){clearTimeout(lpT);if(licState().fade<1&&$('#sheet').hidden)lpT=setTimeout(openLicense,1500);}
@@ -2081,7 +2191,7 @@ function lpStop(){clearTimeout(lpT);}
 document.addEventListener('touchstart',lpStart,{passive:true});
 document.addEventListener('mousedown',lpStart);
 ['touchend','touchmove','touchcancel','mouseup','mouseleave'].forEach(function(ev){document.addEventListener(ev,lpStop,{passive:true});});
-setInterval(licRefresh,60000);
+setInterval(function(){licRefresh();trialSync();},60000);
 document.addEventListener('visibilitychange',function(){if(!document.hidden)licRefresh();});
 if(TEST_MODE){
   var sb=document.createElement('div');sb.className='simbar';
@@ -2194,7 +2304,8 @@ document.addEventListener('click',function(e){
     case 'rs-ok': if(ed&&ed.rt){ed.date=ed.rd;ed.time=ed.rt;ed.view='main';edRender();} break;
     case 'lic-open': openLicense(); break;
     case 'lic-copy-id': copyText(lic.devShow,'ID copiado'); break;
-    case 'lic-activate': activateLicense(); break;
+    case 'lic-activate': activateLicense(el.dataset.plan); break;
+    case 'lic-per': licPer=el.dataset.per; renderSet(true); break;
     case 'reveal-qr': var q=$('#d-qr'); if(q){q.hidden=!q.hidden; el.textContent=q.hidden?'Mostrar QR de pago':'Ocultar QR';} break;
     case 'show-qr': openQr(); break;
     case 'pick-qr': $('#qr-file').click(); break;
