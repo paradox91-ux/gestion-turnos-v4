@@ -393,8 +393,11 @@ body.fading{-webkit-user-select:none;user-select:none}
 .lockc .lstar{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:var(--warn-bg);color:var(--warn);font-size:26px}
 .lockc h2{font:800 18px/1.2 var(--font-display)}
 .lockc ul,.plan ul{list-style:none;margin:0;padding:0;display:grid;gap:7px;text-align:left;width:100%}
-.lockc li,.plan li{position:relative;padding-left:22px;font-size:14px}
-.lockc li:before,.plan li:before{content:"✓";position:absolute;left:0;color:var(--ok);font-weight:800}
+.lockc li,.plan li,.incl li{position:relative;padding-left:28px;font-size:14px;line-height:1.35;list-style:none}
+.lockc li:before,.plan li:before,.incl li:before{content:"";position:absolute;left:0;top:-1px;width:20px;height:20px;background:var(--ok);
+-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center/contain no-repeat;
+mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E") center/contain no-repeat}
+.incl{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:9px}
 .per{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:14px;background:var(--brand-soft);margin-bottom:14px}
 .per button{border:0;background:none;padding:10px 6px;border-radius:11px;font:700 14px var(--font-body);color:var(--brand)}
 .per button[aria-pressed="true"]{background:var(--surface);box-shadow:var(--shadow)}
@@ -1850,13 +1853,13 @@ function setLic(){
   }
   /* ya pagó: solo su plan, su renovación y, si es Básico, la invitación a Premium */
   var k=ps.plan, P=PLANS[k], upcoming=ps.s>nowMs(), big=!s.inTrial&&s.left<=WARN_DAYS;
-  var rows2='<div><span>Estado</span><b>'+(upcoming?'Prueba gratuita':'Plan '+esc(P.name)+' activo')+'</b></div>'+
-    (upcoming?'<div><span>Plan '+esc(P.name)+' desde</span><b>'+esc(fmtDate(ps.s))+'</b></div>':'')+
+  var rows2='<div><span>Estado</span><b>Plan '+esc(P.name)+' '+(upcoming?'activado':'activo')+'</b></div>'+
+    (upcoming?'<div><span>Prueba con todo incluido hasta</span><b>'+esc(fmtDate(ps.s))+'</b></div>':'')+
     '<div><span>Vence el</span><b>'+esc(fmtDate(lic.exp))+'</b></div>'+
     '<div><span>Días restantes</span><b>'+s.left+'</b></div>'+idRow;
   var h=note+'<div class="set-card pad"><div class="set-info">'+rows2+'</div>'+copy+'</div>';
   if(big) h+='<div class="plan rec" style="margin-top:14px"><div class="plan-top"><h3>Tu plan vence '+(s.left<=1?(s.left===1?'mañana':'hoy'):'en '+s.left+' días')+'</h3><span class="tag">Renueva</span></div>'+renewBody(k,true,s)+'</div>';
-  h+='<div class="set-card pad" style="margin-top:14px"><div class="set-sec">Tu plan '+esc(P.name)+' incluye</div><ul class="plan" style="box-shadow:none;padding:0;margin-top:10px;border:0;background:none">'+P.inc.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></div>';
+  h+='<div class="set-card pad" style="margin-top:14px"><div class="set-sec">Tu plan '+esc(P.name)+' incluye</div><ul class="incl">'+P.inc.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></div>';
   if(!big) h+='<details class="plan" style="margin-top:14px"><summary>Renovar o extender mi plan</summary><div style="display:grid;gap:12px;margin-top:12px">'+renewBody(k,false,s)+'</div></details>';
   if(k==='basic'){
     var F=PLANS.full, an=licPer==='a', pr=an?F.a:F.m, wa=devLink('Hola, quiero pasar al plan Premium de Turnos ('+cup(pr)+(an?' al año':' al mes')+'). Mi ID de dispositivo es: '+lic.devShow);
@@ -2146,10 +2149,10 @@ function licLine(){
   var s=licState();
   if(s.kind==='ok') return 'Licencia: comprobando…';
   if(s.kind==='trial') return 'Prueba gratuita: quedan '+s.left+(s.left===1?' día':' días');
-  if(s.kind==='paid') return 'Plan '+PLANS[s.plan].name+' activo hasta '+fmtDate(lic.exp);
+  if(s.kind==='paid'){ var pq=paidSeg(); if(s.inTrial&&pq) return 'Plan '+PLANS[pq.plan].name+' activado · prueba con todo incluido hasta '+fmtDate(pq.s); return 'Plan '+PLANS[s.plan].name+' activo hasta '+fmtDate(lic.exp); }
   return 'Licencia vencida';
 }
-function licBadge(){var s=licState(); return s.kind==='trial'?'Prueba':s.kind==='paid'?PLANS[s.plan].name:s.kind==='expired'?'Vencida':'';}
+function licBadge(){var s=licState(), pq=paidSeg(); return s.kind==='trial'?'Prueba':s.kind==='paid'?PLANS[(s.inTrial&&pq)?pq.plan:s.plan].name:s.kind==='expired'?'Vencida':'';}
 function licBanner(){
   var s=licState();
   if(s.kind==='expired') return '<div class="notice bad"><span>Licencia vencida. Actívala para seguir usando la app.</span><button data-action="lic-open">Activar</button></div>';
