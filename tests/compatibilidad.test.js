@@ -70,6 +70,22 @@ const go=async(p,v)=>{await p.click(`[data-action="nav"][data-view="${v}"]`);awa
     ok(/código del plan Básico en la tarjeta Premium/.test(t),'código Básico en la tarjeta Premium: aviso claro');
     await p.context().close();
   }
+  // pantalla de licencia según el estado de la clienta
+  async function licPage(code){
+    const p=await open(b,{data:fx('datos-actuales.json'),trial,code,errs});
+    await go(p,'ajustes'); await p.click('[data-action="set-go"][data-sub="licencia"]'); await p.waitForTimeout(300);
+    const t=await p.locator('.set-sub').locator('xpath=..').innerText(); const campos=await p.locator('textarea').count();
+    await p.context().close(); return {t,campos};
+  }
+  r=await licPage(cod.premium_formato_anterior);
+  ok(!/Pasa a Premium/.test(r.t)&&!/Solicitar licencia/.test(r.t),'Premium activo: sin tarjetas de venta');
+  ok(/Renovar o extender/.test(r.t)&&r.campos===1,'Premium activo: renovación discreta y un solo campo de código');
+  r=await licPage(cod.basico);
+  ok(/Pasa a Premium/.test(r.t)&&!/Solicitar licencia/.test(r.t),'Básico activo: invitación a Premium');
+  r=await licPage(cod.premium_por_vencer);
+  ok(/Tu plan vence en 5 días/.test(r.t)&&/Renovar plan Premium/i.test(r.t),'Por vencer (5 días): aviso de renovación grande');
+  r=await licPage(cod.basico_por_vencer);
+  ok(/Tu plan vence en 5 días/.test(r.t)&&/Pasa a Premium/.test(r.t),'Básico por vencer: renovación grande e invitación a Premium');
   const pv=await open(b,{data:fx('datos-actuales.json'),trial,code:null,errs});
   ok(await pv.evaluate(()=>document.body.classList.contains('fading')),'sin código y con la prueba vencida: la app se va apagando');
   await pv.context().close();
