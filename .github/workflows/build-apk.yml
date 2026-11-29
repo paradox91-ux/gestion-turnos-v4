@@ -6,8 +6,24 @@ on:
     branches: ['**']
 
 jobs:
+  pruebas:
+    name: Pruebas de compatibilidad
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependencias (versiones fijas)
+        run: npm ci
+      - name: Instalar navegador de pruebas
+        run: npx playwright install --with-deps chromium
+      - name: Datos antiguos y licencias ya vendidas
+        run: node tests/compatibilidad.test.js
+
   apk:
-    runs-on: ubuntu-latest
+    needs: pruebas
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +43,7 @@ jobs:
           java-version: 17
 
       - name: Instalar dependencias
-        run: npm install
+        run: npm ci
 
       - name: Aplicar marca (${{ matrix.marca }})
         run: node scripts/aplicar-marca.js ${{ matrix.marca }}

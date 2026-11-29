@@ -1,0 +1,70 @@
+/* Pruebas de compatibilidad: si fallan, la APK NO se publica.
+   1) Los datos guardados por versiones anteriores se abren sin perder nada.
+   2) Los códigos de licencia ya vendidos siguen funcionando. */
+const {chromium}=require('playwright');
+const path=require('path'), fs=require('fs');
+const APP='file://'+path.resolve(__dirname,'../www/index.html');
+const fx=n=>JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures',n),'utf8'));
+const cod=fx('codigos.json');
+const NOW=new Date('2026-11-20T11:00:00');
+let fails=0;
+const ok=(c,m)=>{console.log((c?'  OK   ':'  FALLA ')+m); if(!c) fails++;};
+
+async function open(b,{data,trial,code,errs}){
+  const ctx=await b.newContext({viewport:{width:390,height:844},locale:'es'});
+  const p=await ctx.newPage();
+  p.on('pageerror',e=>errs.push(e.message));
+  await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+  await p.addInitScript(([data,trial,code])=>{try{
+    if(data) localStorage.setItem('lacado-agenda-v1',JSON.stringify(data));
+    localStorage.setItem('gissy-dev-v1','web-test');
+    localStorage.setItem('gissy-trial-sync-v1','1');
+    if(trial) localStorage.setItem('gissy-trial-v1',String(trial));
+    if(code) localStorage.setItem('gissy-lic-v1',JSON.stringify([code]));
+  }catch(e){}},[data,trial,code]);
+  await p.clock.setFixedTime(NOW);
+  await p.goto(APP); await p.waitForTimeout(700);
+  return p;
+}
+const go=async(p,v)=>{await p.click(`[data-action="nav"][data-view="${v}"]`);await p.waitForTimeout(250);};
+
+(async()=>{
+  const b=await chromium.launch(); const errs=[];
+  for(const [name,file] of [['datos de la versión actual','datos-actuales.json'],['datos de una versión muy antigua','datos-v1-antiguos.json']]){
+    console.log('\n'+name);
+    const d=fx(file), n=k=>(d[k]||[]).filter(Boolean).length;
+    const p=await open(b,{data:d,errs});
+    const saved=await p.evaluate(()=>JSON.parse(localStorage.getItem('lacado-agenda-v1')||'null'));
+    ok(!!saved,'los datos siguen guardados');
+    ok(saved&&saved.clients.filter(Boolean).length===n('clients'),'clientas: '+n('clients'));
+    ok(saved&&saved.services.filter(Boolean).length===n('services'),'servicios: '+n('services'));
+    ok(saved&&saved.appts.filter(Boolean).length===n('appts'),'citas: '+n('appts'));
+    for(const v of ['calendario','clientas','ajustes','inicio']) await go(p,v);
+    await p.click('[data-action="nav"][data-view="ajustes"]'); await p.click('[data-action="set-go"][data-sub="reportes"]'); await p.waitForTimeout(300);
+    ok(await p.locator('.set-sub h1').innerText().then(t=>/reportes/i.test(t)),'Reportes abre sin errores');
+    await p.context().close();
+  }
+  console.log('\nlicencias ya vendidas (prueba ya vencida)');
+  const trial=new Date('2026-08-01T10:00:00').getTime();
+  async function licInfo(code){
+    const p=await open(b,{data:fx('datos-actuales.json'),trial,code,errs});
+    await go(p,'ajustes'); await p.click('[data-action="set-go"][data-sub="licencia"]'); await p.waitForTimeout(300);
+    const estado=await p.locator('.set-info').first().innerText();
+    await p.click('[data-action="set-back"]'); await p.waitForTimeout(200);
+    const locks=await p.locator('.set-lock').allInnerTexts();
+    await p.context().close(); return {estado,locks};
+  }
+  let r=await licInfo(cod.premium_formato_anterior);
+  ok(/Plan Premium activo/.test(r.estado),'un código del formato anterior sigue siendo Premium');
+  ok(!r.locks.some(t=>/★/.test(t)),'Premium: sin funciones bloqueadas');
+  r=await licInfo(cod.basico);
+  ok(/Plan Básico activo/.test(r.estado),'un código Básico activa el plan Básico');
+  ok(r.locks.filter(t=>/★ Premium/.test(t)).length===3,'Básico: Reportes, Recuperación y Reservas bloqueadas');
+  const pv=await open(b,{data:fx('datos-actuales.json'),trial,code:null,errs});
+  ok(await pv.evaluate(()=>document.body.classList.contains('fading')),'sin código y con la prueba vencida: la app se va apagando');
+  await pv.context().close();
+  ok(errs.length===0,'sin errores de JavaScript'+(errs.length?': '+errs[0]:''));
+  await b.close();
+  console.log(fails?`\n${fails} FALLA(S)`:'\nTodo en orden');
+  process.exit(fails?1:0);
+})();
