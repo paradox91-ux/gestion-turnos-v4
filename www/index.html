@@ -1826,6 +1826,7 @@ function setLic(){
   return setPage('Licencia',
     '<div class="set-card pad"><div class="set-info">'+rows+'</div>'+
     '<div class="actions"><button class="btn btn-ghost btn-small" data-action="lic-copy-id">Copiar ID</button></div></div>'+
+    (licNote?'<div class="notice" style="margin-top:14px;flex-direction:column;align-items:flex-start"><span>'+esc(licNote)+'</span></div>':'')+
     '<div class="trial-note" style="margin-top:14px"><b>Prueba de 30 días con todo incluido.</b> Mientras dura la prueba tienes acceso a todas las funciones. Después eliges el plan que prefieras.</div>'+
     per+planCard('basic',s)+planCard('full',s)+
     '<p class="hint" style="text-align:center">El código solo funciona en este teléfono. Guarda el mensaje donde te lo envíen: si desinstalas la app, con ese mismo código la reactivas.</p>');
@@ -2016,7 +2017,7 @@ var LIC_PUB={"kty":"EC","crv":"P-256","x":"YEZFFvkHgZAIPk_jJoShWutNxie3TYqMBwYJP
 var TRIAL_DAYS=30, FADE_DAYS=14, WARN_DAYS=7, DAY=864e5, TEST_MODE=false, simDays=0;
 var TRKEY='gissy-trial-v1', LCKEY='gissy-lic-v1', SEENKEY='gissy-seen-v1', DEVKEY='gissy-dev-v1';
 var lic={ready:false,supported:true,devHex:'',devShow:'',exp:0,paid:false,key:null,segs:[],raw:''};
-var TSKEY='gissy-trial-sync-v1', trialBusy=false, licPer='a';
+var TSKEY='gissy-trial-sync-v1', trialBusy=false, licPer='a', licNote='';
 /* Precios (CUP). Cámbialos aquí si algún día ajustas las tarifas. */
 var PLANS={
   basic:{name:'Básico',m:1000,a:8000,inc:['Agenda y calendario','Clientas e historial','Recordatorios por WhatsApp','Citas en espera y «No vino»','Respaldo y restauración','Modo oscuro']},
@@ -2138,7 +2139,12 @@ function activateLicense(pl){
     var codes=readCodes();
     if(codes.indexOf(code)>-1){msg.textContent='Este código ya estaba activado.';return;}
     codes.push(code); try{localStorage.setItem(LCKEY,JSON.stringify(codes));}catch(e){}
-    return recompute().then(function(){closeSheet();licRefresh();toast('Plan '+PLANS[licPlan()].name+' activo hasta '+fmtDate(lic.exp));});
+    return recompute().then(function(){
+      closeSheet();
+      /* el plan lo define el código, no la tarjeta donde se pegó */
+      licNote=(r.plan!==pl)?'Pegaste un código del plan '+PLANS[r.plan].name+' en la tarjeta '+PLANS[pl].name+'. Tu código es del plan '+PLANS[r.plan].name+', así que se activó el plan '+PLANS[r.plan].name+'. Si querías el plan '+PLANS[pl].name+', pídeselo al desarrollador.':'';
+      licRefresh(); window.scrollTo(0,0); toast('Plan '+PLANS[r.plan].name+' activo hasta '+fmtDate(lic.exp));
+    });
   });
 }
 function tsFetch(url,opts){
@@ -2274,7 +2280,7 @@ document.addEventListener('click',function(e){
     case 'req-reject': rejectReq(id); break;
     case 'req-back': openReqs('pend'); break;
     case 'set-go': setSub=el.dataset.sub; renderSet(true); window.scrollTo(0,0); break;
-    case 'set-back': genRead(); olSave(); setSub=''; renderSet(true); window.scrollTo(0,0); break;
+    case 'set-back': licNote=''; genRead(); olSave(); setSub=''; renderSet(true); window.scrollTo(0,0); break;
     case 'set-logout': openLogout(); break;
     case 'toggle-theme': setTheme(!themeDark()); renderSet(true); break;
     case 'vac-add': vacAdd(); break;
