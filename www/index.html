@@ -1812,24 +1812,66 @@ function planCard(k,s){
     '<button class="btn btn-ghost btn-block" data-action="lic-activate" data-plan="'+k+'">Activar</button><p class="hint" id="lic-msg-'+k+'" role="alert"></p></details>'+
   '</div>';
 }
-function setLic(){
-  if(!lic.ready) return setPage('Licencia','<div class="set-card pad"><p class="hint">Un momento, comprobando la licencia…</p></div>');
-  var s=licState();
-  var title=s.kind==='paid'?'Plan '+PLANS[s.plan].name+' activo':s.kind==='trial'?'Prueba gratuita':s.kind==='expired'?'Licencia vencida':'Licencia';
-  var rows='<div><span>Estado</span><b>'+esc(title)+'</b></div>'+
-    (s.kind!=='ok'?'<div><span>'+(s.kind==='expired'?'Venció el':'Vence el')+'</span><b>'+esc(fmtDate(lic.exp))+'</b></div>':'')+
-    (s.kind==='paid'||s.kind==='trial'?'<div><span>Días restantes</span><b>'+s.left+'</b></div>':'')+
-    '<div><span>ID de este teléfono</span><b class="mono">'+esc(lic.devShow)+'</b></div>';
-  var per='<div class="per" role="group" aria-label="Período">'+
+function perToggle(){
+  return '<div class="per" role="group" aria-label="Período">'+
     '<button data-action="lic-per" data-per="m" aria-pressed="'+(licPer==='m')+'">Mensual</button>'+
     '<button data-action="lic-per" data-per="a" aria-pressed="'+(licPer==='a')+'">Anual<small>Paga 8 meses, usa 12</small></button></div>';
-  return setPage('Licencia',
-    '<div class="set-card pad"><div class="set-info">'+rows+'</div>'+
-    '<div class="actions"><button class="btn btn-ghost btn-small" data-action="lic-copy-id">Copiar ID</button></div></div>'+
-    (licNote?'<div class="notice" style="margin-top:14px;flex-direction:column;align-items:flex-start"><span>'+esc(licNote)+'</span></div>':'')+
-    '<div class="trial-note" style="margin-top:14px"><b>Prueba de 30 días con todo incluido.</b> Mientras dura la prueba tienes acceso a todas las funciones. Después eliges el plan que prefieras.</div>'+
-    per+planCard('basic',s)+planCard('full',s)+
-    '<p class="hint" style="text-align:center">El código solo funciona en este teléfono. Guarda el mensaje donde te lo envíen: si desinstalas la app, con ese mismo código la reactivas.</p>');
+}
+function paidSeg(){
+  var n=nowMs(), sg=lic.segs||[], r=null, i;
+  for(i=0;i<sg.length;i++){ if(!sg[i].trial&&sg[i].e>=n&&(!r||sg[i].s<=n)) r=sg[i]; }
+  return r;
+}
+function renewBody(k,big,s){
+  var P=PLANS[k], annual=licPer==='a', price=annual?P.a:P.m;
+  var wa=devLink('Hola, quiero renovar mi licencia '+P.name+' '+(annual?'anual':'mensual')+' de Turnos ('+cup(price)+'). Mi ID de dispositivo es: '+lic.devShow);
+  return perToggle()+
+    '<div class="price"><b>'+cup(price)+'</b><span>'+(annual?'por año':'por mes')+'</span></div>'+
+    (annual?'<div class="price-sub">Equivale a '+cup(Math.round(P.a/12))+' al mes · ahorras '+cup(P.m*12-P.a)+'</div>':'<div class="hint" style="margin-top:-6px">O '+cup(P.a)+' al año</div>')+
+    '<a class="btn btn-block" href="'+esc(wa)+'" target="_blank" rel="noopener">'+ICON.chat+'Renovar plan '+P.name+'</a>';
+}
+function setLic(){
+  if(!lic.ready) return setPage('Licencia','<div class="set-card pad"><p class="hint">Un momento, comprobando la licencia…</p></div>');
+  var s=licState(), ps=(lic.paid&&s.kind!=='expired')?paidSeg():null;
+  var note=licNote?'<div class="notice" style="margin-bottom:14px;flex-direction:column;align-items:flex-start"><span>'+esc(licNote)+'</span></div>':'';
+  var idRow='<div><span>ID de este teléfono</span><b class="mono">'+esc(lic.devShow)+'</b></div>';
+  var copy='<div class="actions"><button class="btn btn-ghost btn-small" data-action="lic-copy-id">Copiar ID</button></div>';
+  if(!ps){
+    /* prueba o vencida: se elige plan */
+    var title=s.kind==='trial'?'Prueba gratuita':s.kind==='expired'?'Licencia vencida':'Licencia';
+    var rows='<div><span>Estado</span><b>'+esc(title)+'</b></div>'+
+      (s.kind!=='ok'?'<div><span>'+(s.kind==='expired'?'Venció el':'Vence el')+'</span><b>'+esc(fmtDate(lic.exp))+'</b></div>':'')+
+      (s.kind==='trial'?'<div><span>Días restantes</span><b>'+s.left+'</b></div>':'')+idRow;
+    return setPage('Licencia',note+
+      '<div class="set-card pad"><div class="set-info">'+rows+'</div>'+copy+'</div>'+
+      '<div class="trial-note" style="margin-top:14px"><b>Prueba de 30 días con todo incluido.</b> Mientras dura la prueba tienes acceso a todas las funciones. Después eliges el plan que prefieras.</div>'+
+      perToggle()+planCard('basic',s)+planCard('full',s)+
+      '<p class="hint" style="text-align:center">El código solo funciona en este teléfono. Guarda el mensaje donde te lo envíen: si desinstalas la app, con ese mismo código la reactivas.</p>');
+  }
+  /* ya pagó: solo su plan, su renovación y, si es Básico, la invitación a Premium */
+  var k=ps.plan, P=PLANS[k], upcoming=ps.s>nowMs(), big=!s.inTrial&&s.left<=WARN_DAYS;
+  var rows2='<div><span>Estado</span><b>'+(upcoming?'Prueba gratuita':'Plan '+esc(P.name)+' activo')+'</b></div>'+
+    (upcoming?'<div><span>Plan '+esc(P.name)+' desde</span><b>'+esc(fmtDate(ps.s))+'</b></div>':'')+
+    '<div><span>Vence el</span><b>'+esc(fmtDate(lic.exp))+'</b></div>'+
+    '<div><span>Días restantes</span><b>'+s.left+'</b></div>'+idRow;
+  var h=note+'<div class="set-card pad"><div class="set-info">'+rows2+'</div>'+copy+'</div>';
+  if(big) h+='<div class="plan rec" style="margin-top:14px"><div class="plan-top"><h3>Tu plan vence '+(s.left<=1?(s.left===1?'mañana':'hoy'):'en '+s.left+' días')+'</h3><span class="tag">Renueva</span></div>'+renewBody(k,true,s)+'</div>';
+  h+='<div class="set-card pad" style="margin-top:14px"><div class="set-sec">Tu plan '+esc(P.name)+' incluye</div><ul class="plan" style="box-shadow:none;padding:0;margin-top:10px;border:0;background:none">'+P.inc.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></div>';
+  if(!big) h+='<details class="plan" style="margin-top:14px"><summary>Renovar o extender mi plan</summary><div style="display:grid;gap:12px;margin-top:12px">'+renewBody(k,false,s)+'</div></details>';
+  if(k==='basic'){
+    var F=PLANS.full, an=licPer==='a', pr=an?F.a:F.m, wa=devLink('Hola, quiero pasar al plan Premium de Turnos ('+cup(pr)+(an?' al año':' al mes')+'). Mi ID de dispositivo es: '+lic.devShow);
+    h+='<div class="plan rec" style="margin-top:14px"><div class="plan-top"><h3>Pasa a Premium</h3><span class="tag">Más funciones</span></div>'+
+      '<p class="hint" style="margin:0">Con Premium también tienes:</p>'+
+      '<ul>'+F.inc.slice(1).map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>'+
+      (big?'':perToggle())+
+      '<div class="price"><b>'+cup(pr)+'</b><span>'+(an?'por año':'por mes')+'</span></div>'+
+      '<a class="btn btn-block" href="'+esc(wa)+'" target="_blank" rel="noopener">'+ICON.chat+'Quiero Premium</a></div>';
+  }
+  h+='<div class="set-card pad" style="margin-top:14px"><details><summary style="font-weight:700;font-size:14px;color:var(--brand);cursor:pointer">Tengo un código nuevo</summary>'+
+    '<label class="field" style="margin-top:10px"><span>Código de activación</span><textarea id="lic-code-any" rows="3" placeholder="Pega aquí el código"></textarea></label>'+
+    '<button class="btn btn-block" data-action="lic-activate" data-plan="any">Activar</button><p class="hint" id="lic-msg-any" role="alert"></p></details></div>'+
+    '<p class="hint" style="text-align:center">Para cambiar de plan o resolver cualquier duda, escríbeme por WhatsApp.</p>';
+  return setPage('Licencia',h);
 }
 function setReservas(){
   if(!olOn()){
@@ -2142,7 +2184,7 @@ function activateLicense(pl){
     return recompute().then(function(){
       closeSheet();
       /* el plan lo define el código, no la tarjeta donde se pegó */
-      licNote=(r.plan!==pl)?'Pegaste un código del plan '+PLANS[r.plan].name+' en la tarjeta '+PLANS[pl].name+'. Tu código es del plan '+PLANS[r.plan].name+', así que se activó el plan '+PLANS[r.plan].name+'. Si querías el plan '+PLANS[pl].name+', pídeselo al desarrollador.':'';
+      licNote=(pl!=='any'&&r.plan!==pl)?'Pegaste un código del plan '+PLANS[r.plan].name+' en la tarjeta '+PLANS[pl].name+'. Tu código es del plan '+PLANS[r.plan].name+', así que se activó el plan '+PLANS[r.plan].name+'. Si querías el plan '+PLANS[pl].name+', pídeselo al desarrollador.':'';
       licRefresh(); window.scrollTo(0,0); toast('Plan '+PLANS[r.plan].name+' activo hasta '+fmtDate(lic.exp));
     });
   });
