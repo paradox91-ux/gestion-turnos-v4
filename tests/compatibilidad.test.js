@@ -82,6 +82,16 @@ const go=async(p,v)=>{await p.click(`[data-action="nav"][data-view="${v}"]`);awa
   ok(/Renovar o extender/.test(r.t)&&r.campos===1,'Premium activo: renovación discreta y un solo campo de código');
   r=await licPage(cod.basico);
   ok(/Pasa a Premium/.test(r.t)&&!/Solicitar licencia/.test(r.t),'Básico activo: invitación a Premium');
+  { // código Básico cargado mientras la prueba sigue: el estado debe decir que el plan está activado
+    const p=await open(b,{data:fx('datos-actuales.json'),trial:new Date('2026-11-10T10:00:00').getTime(),code:cod.basico,errs});
+    await go(p,'ajustes');
+    ok(/Básico/.test(await p.locator('.set-row[data-sub="licencia"]').innerText()),'Ajustes: la fila Licencia muestra el plan Básico');
+    await p.click('[data-action="set-go"][data-sub="licencia"]'); await p.waitForTimeout(300);
+    const t=await p.locator('.set-sub').locator('xpath=..').innerText();
+    ok(/Plan Básico activado/.test(t)&&!/Prueba gratuita\nPlan/.test(t),'Con la prueba en curso y código Básico: «Plan Básico activado»');
+    await p.screenshot({path:'/tmp/lic-activado.png',fullPage:true});
+    await p.context().close();
+  }
   r=await licPage(cod.premium_por_vencer);
   ok(/Tu plan vence en 5 días/.test(r.t)&&/Renovar plan Premium/i.test(r.t),'Por vencer (5 días): aviso de renovación grande');
   r=await licPage(cod.basico_por_vencer);
