@@ -5,6 +5,8 @@ on:
 jobs:
   lock:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,9 +16,10 @@ jobs:
           npm install --package-lock-only --ignore-scripts --save-dev --save-exact @capacitor/assets playwright
           cat package.json
           npm ls --package-lock-only --depth=0
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lock
-          path: |
-            package.json
-            package-lock.json
+      - name: Guardar en la rama
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "Fijar versiones (package-lock)" || echo "sin cambios"
+          git push
