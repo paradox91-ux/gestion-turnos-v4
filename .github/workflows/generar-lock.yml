@@ -1,0 +1,22 @@
+name: Generar lock
+on:
+  push:
+    paths: ['.github/workflows/generar-lock.yml']
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: |
+          npm install --package-lock-only --ignore-scripts
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact @capacitor/assets playwright
+          cat package.json
+          npm ls --package-lock-only --depth=0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock
+          path: |
+            package.json
+            package-lock.json
