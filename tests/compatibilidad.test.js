@@ -60,6 +60,16 @@ const go=async(p,v)=>{await p.click(`[data-action="nav"][data-view="${v}"]`);awa
   r=await licInfo(cod.basico);
   ok(/Plan Básico activo/.test(r.estado),'un código Básico activa el plan Básico');
   ok(r.locks.filter(t=>/★ Premium/.test(t)).length===3,'Básico: Reportes, Recuperación y Reservas bloqueadas');
+  {
+    const p=await open(b,{data:fx('datos-actuales.json'),trial:new Date('2026-11-10T10:00:00').getTime(),code:null,errs});
+    await go(p,'ajustes'); await p.click('[data-action="set-go"][data-sub="licencia"]'); await p.waitForTimeout(300);
+    await p.locator('.plan').nth(1).locator('summary').click();
+    await p.fill('#lic-code-full',cod.basico);
+    await p.click('[data-action="lic-activate"][data-plan="full"]'); await p.waitForTimeout(500);
+    const t=await p.locator('.set-sub').locator('xpath=..').innerText();
+    ok(/código del plan Básico en la tarjeta Premium/.test(t),'código Básico en la tarjeta Premium: aviso claro');
+    await p.context().close();
+  }
   const pv=await open(b,{data:fx('datos-actuales.json'),trial,code:null,errs});
   ok(await pv.evaluate(()=>document.body.classList.contains('fading')),'sin código y con la prueba vencida: la app se va apagando');
   await pv.context().close();
